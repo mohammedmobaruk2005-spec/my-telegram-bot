@@ -1,48 +1,94 @@
 from threading import Thread
 from flask import Flask
+import telebot
+from telebot import types
+import os
+
 app = Flask(__name__)
 @app.route('/')
 def home():
-    return "Bot is Running!"
-def run_web():
-    import os
-    port = int(os.environ.get("PORT", 10000))
-    app.run(host="0.0.0.0", port=port)
-Thread(target=run_web, daemon=True).start()
-import os
-from telegram import Update
-from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes
+    return "Bot is running!"
 
-balances = {}
+TOKEN = os.environ.get("BOT_TOKEN")
+bot = telebot.TeleBot(TOKEN)
+users = {}
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user_id = update.effective_user.id
-    if user_id not in balances:
-        balances[user_id] = 0
-    await update.message.reply_text(f"আসসালামু আলাইকুম {update.effective_user.first_name}!\nতোমার ব্যালেন্স: {balances[user_id]} টাকা\n\n/balance - ব্যালেন্স দেখো")
+def get_user(user_id):
+    if user_id not in users:
+        users[user_id] = {"balance": 0}
+    return users[user_id]
 
-async def balance(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user_id = update.effective_user.id
-    bal = balances.get(user_id, 0)
-    await update.message.reply_text(f"তোমার ব্যালেন্স: {bal} টাকা")
+@bot.message_handler(commands=['start'])
+def start(message):
+    user = get_user(message.from_user.id)
+    markup = types.InlineKeyboardMarkup(row_width=2)
+    markup.add(
+        types.InlineKeyboardButton("📋 Task", callback_data="task"),
+        types.InlineKeyboardButton("💰 Balance", callback_data="balance"),
+        types.InlineKeyboardButton("👥 Invite - 20 Tk", callback_data="invite"),
+        types.InlineKeyboardButton("💸 Withdraw", callback_data="withdraw")
+    )
+    bot.send_message(message.chat.id,
+        f"👑 Welcome to Earning Bot BD! 👑\n\n"
+        f"আসসালামু আলাইকুম {message.from_user.first_name}!\n\n"
+        f"💰 প্রতিদিন সহজ Task করে ইনকাম করো!\n"
+        f"📋 Task করো\n💰 Balance দেখো\n💸 500 টাকা হলেই Withdraw করো\n\n"
+        f"নিচে Task বাটনে চাপ দিয়ে শুরু করো!",
+        reply_markup=markup)
 
-async def add(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user_id = update.effective_user.id
-    if context.args:
-        try:
-            amount = int(context.args[0])
-            balances[user_id] = balances.get(user_id, 0) + amount
-            await update.message.reply_text(f"{amount} টাকা যোগ হইছে! নতুন ব্যালেন্স: {balances[user_id]}")
-        except:
-            await update.message.reply_text("সঠিক সংখ্যা দাও। যেমন: /add 100")
+@bot.message_handler(commands=['balance'])
+def balance_cmd(message):
+    user = get_user(message.from_user.id)
+    bot.send_message(message.chat.id, f"💰 তোমার ব্যালেন্স: {user['balance']} টাকা")
+
+@bot.message_handler(commands=['task'])
+def task_cmd(message):
+    send_task(message.chat.id)
+
+def send_task(chat_id):
+    markup = types.InlineKeyboardMarkup()
+    markup.add(types.InlineKeyboardButton("1️⃣ ইউটিউব ভিডিও - ৫ টাকা", url="https://youtube.com/shorts/nNi0YXENQTM?si=6U2-ic2XjrSPwjce"))
+    markup.add(types.InlineKeyboardButton("2️⃣ Subscribe - ৫ টাকা", url="https://youtube.com/@aiou01"))
+    markup.add(types.InlineKeyboardButton("3️⃣ চ্যানেল Join - ৫ টাকা", url="https://t.me/MobarakMetaBossGroup"))
+    markup.add(types.InlineKeyboardButton("✅ Task শেষ - Screenshot পাঠান", callback_data="done"))
+    bot.send_message(chat_id,
+        "📋 আজকের Task গুলো\n\n"
+        "1️⃣ ইউটিউব ভিডিও দেখুন - ৫ টাকা\n"
+        "2️⃣ ইউটিউব Subscribe - ৫ টাকা\n"
+        "3️⃣ টেলিগ্রাম চ্যানেল Join - ৫ টাকা\n"
+        "4️⃣ বন্ধুকে Invite - ২০ টাকা\n\n"
+        "✅ Task শেষ হলে Screenshot পাঠান",
+        reply_markup=markup)
+
+@bot.callback_query_handler(func=lambda call: True)
+def callback(call):
+    if call.data == "task":
+        send_task(call.message.chat.id)
+    elif call.data == "balance":
+        user = get_user(call.from_user.id)
+        bot.send_message(call.message.chat.id, f"💰 তোমার ব্যালেন্স: {user['balance']} টাকা")
+    elif call.data == "invite":
+        bot.send_message(call.message.chat.id, "👥 Invite - ২০ টাকা\n\nতোমার Invite লিংক:\nhttps://t.me/EarningBotBD_Bot?start=" + str(call.from_user.id))
+    elif call.data == "withdraw":
+        user = get_user(call.from_user.id)
+        if user["balance"] >= 500:
+            bot.send_message(call.message.chat.id, "💸 Withdraw Request নেওয়া হয়েছে! Admin কে জানাও।")
+        else:
+            bot.send_message(call.message.chat.id, f"❌ ৫০০ টাকা লাগবে। তোমার আছে {user['balance']} টাকা")
+    elif call.data == "done":
+        bot.send_message(call.message.chat.id, "✅ Screenshot পাঠাও, Admin চেক করে Balance যোগ করে দিবে।")
+
+@bot.message_handler(commands=['withdraw'])
+def withdraw_cmd(message):
+    user = get_user(message.from_user.id)
+    if user["balance"] >= 500:
+        bot.send_message(message.chat.id, "💸 Withdraw Request নেওয়া হয়েছে!")
     else:
-        await update.message.reply_text("লিখো: /add 100")
+        bot.send_message(message.chat.id, f"❌ ৫০০ টাকা লাগবে। তোমার আছে {user['balance']} টাকা")
+
+def run_bot():
+    bot.infinity_polling()
 
 if __name__ == "__main__":
-    token = os.environ.get("BOT_TOKEN")
-    app = ApplicationBuilder().token(token).build()
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("balance", balance))
-    app.add_handler(CommandHandler("add", add))
-    print("Bot চলতেছে...")
-    app.run_polling()
+    Thread(target=run_bot).start()
+    app.run(host="0.0.0.0", port=10000)
